@@ -28,6 +28,7 @@ def choose_action(policy, board, T=0):
     int
         Index of the chosen action.
     """
-    ## YOUR CODE HERE
-    action = 0
-    return action
+    with torch.no_grad():
+        logits = policy(torch.as_tensor(board).long()[None])[0].numpy()
+    logits[~go_env.legal_mask(board)] = -np.inf
+    return rl.utils.sample_action(logits, T)
