@@ -103,9 +103,16 @@ def train_imitation_learning(
             if max_steps is not None and num_steps >= max_steps:
                 break
             indices = order[start:start + batch_size]
-            # Placeholder until the step is written: no loss.
-            loss = torch.full((), float("nan"))
-            ## YOUR CODE HERE
+
+            optimizer.zero_grad()
+            policy.train()
+            logits = policy(observations[indices])
+            policy.eval()
+            loss = nn.functional.cross_entropy(logits, targets[indices])
+            loss.backward()
+            nn.utils.clip_grad_norm_(policy.parameters(), clip_norm)
+            optimizer.step()
+
             total_loss += loss.item() * len(indices)
             num_seen += len(indices)
             num_steps += 1
