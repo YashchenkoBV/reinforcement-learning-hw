@@ -7,3 +7,6 @@ __pycache__/
 .*.ipynb
 .ipynb_checkpoints/
 .DS_Store
+mlflow_logs/
+source/.code/
+__pycache__/
