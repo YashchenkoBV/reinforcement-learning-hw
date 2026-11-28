@@ -62,7 +62,24 @@ def process_rollouts(
     legal_masks = []
     rewards = []
 
-    ## YOUR CODE HERE
+    for rollout in rollouts:
+        returns = np.zeros(len(rollout["rewards"]))
+        running = 0.0
+        for step in reversed(range(len(returns))):
+            running = rollout["rewards"][step] + gamma * running
+            returns[step] = running
+        observations.extend(rollout["observations"])
+        actions.append(rollout["actions"])
+        log_probabilities.append(rollout["log_probabilities"])
+        legal_masks.append(rollout["legal_masks"])
+        rewards.append(returns)
+
+    actions = np.concatenate(actions)
+    log_probabilities = np.concatenate(log_probabilities)
+    legal_masks = None if legal_masks[0] is None else np.concatenate(legal_masks)
+    rewards = np.concatenate(rewards)
+    if bias_correction:
+        rewards = rewards - rewards.mean()
 
 
     return {
@@ -125,8 +142,11 @@ def proximal_loss(
     ...               torch.zeros(2), torch.ones(2))[1]
     0.5
     """
-    loss, deviation = log_probabilities.sum() * 0, 0.0
-    ## YOUR CODE HERE
+    ratio = torch.exp(log_probabilities - behaviour_log_probabilities.detach())
+    clipped = ratio.clamp(1 - clip, 1 + clip)
+    advantages = advantages.detach()
+    loss = -torch.min(ratio * advantages, clipped * advantages).mean()
+    deviation = float((ratio != clipped).float().mean())
     return loss, deviation
 
 
@@ -259,12 +279,17 @@ def train_proximal_policy_gradient(
         rollouts = []
         ## YOUR CODE HERE
         # Sample new games with the current policy and listed opponents.
+        rollouts = tasks.sample_rollouts(
+            task, policy, iteration, rollouts_per_iteration, generator,
+            opponents=opponents, max_workers=rollout_workers,
+            rollout_callbacks=(reporter.record_rollout,))
         reporter.after_rollouts(rollouts, iteration + 1)
 
         dataset = None
         loader = validation_loader = None
         ## YOUR CODE HERE
         # Discount and center rewards, then make minibatches of learner actions.
+        dataset = process_rollouts(rollouts, gamma)
 
         if dataset is not None:
             loader, validation_loader = _rollout_loaders(
@@ -273,12 +298,20 @@ def train_proximal_policy_gradient(
         optimizer = loss = None
         ## YOUR CODE HERE
         # Build one optimizer and the named PPO loss for this rollout batch.
+        optimizer = torch.optim.AdamW(policy.parameters(), lr=learning_rate)
+        loss = {'proximal': lambda batch: proximal_loss(
+            batch['signals']['log_probability'], batch['data'][2],
+            batch['data'][3], clip)[0]}
 
         fit = None
         if loader is not None and optimizer is not None and loss is not None:
             pass  # Runnable stub when the student block is removed.
             ## YOUR CODE HERE
             # Fit for all epochs; clipped share is a metric, not a stop rule.
+            fit = train_loop.train_model(
+                model, epochs_per_batch, loader, validation_loader, loss, optimizer,
+                metrics={'clipped_share': lambda batch: _clipped_ratio_metric(batch, clip)},
+                device=training_device, show_progress=False)
         reporter.finish_batch(policy, rollouts, fit, loader,
                               iteration + 1, iterations)
 

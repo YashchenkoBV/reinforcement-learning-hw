@@ -73,12 +73,12 @@ class ConvNet(nn.Module):
         matches the actions of the expert.
         """
         if signal.ndim == 3:
-            features = self.embedder(signal).permute(0, 3, 1, 2)
+            features = self.embedder(signal).transpose(1, -1)
         else:
-            features = self.embedder(signal[:, 0].long()).permute(0, 3, 1, 2)
+            features = self.embedder(signal[:, 0].long()).transpose(1, -1)
             features = features + self.feature_embedder(signal[:, 1:])
         features = self.body(features)
-        features = features.permute(0, 2, 3, 1)
+        features = features.transpose(1, -1)
         move_logits = self.move_head(features).flatten(start_dim=1)
         pass_logit = self.pass_head(features.mean(dim=(1, 2)))
         return torch.cat([move_logits, pass_logit], dim=1)
